@@ -500,10 +500,10 @@ object FirstovSeedData {
 
     fun defaultConfig(): PaperclipConfigEntity = PaperclipConfigEntity(
         id = 1,
-        baseUrl = "https://lab.petrfirstov.ru/",
+        baseUrl = "https://api.157-228-157-79.sslip.io/",
         apiToken = "",
         isConnected = false,
         lastSyncMillis = 0L,
-        lastSyncMessage = "Локальный снимок FIRSTOV AI • Нажми для подключения Paperclip API"
+        lastSyncMessage = "Нажми, чтобы подключиться к Paperclip API (нужен токен)"
     )
 }

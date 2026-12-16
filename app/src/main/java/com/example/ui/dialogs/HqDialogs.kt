@@ -353,7 +353,7 @@ fun PaperclipSyncDialog(
     onSync: (baseUrl: String, token: String) -> Unit
 ) {
     var url by remember(config?.baseUrl) {
-        mutableStateOf(config?.baseUrl ?: "https://lab.petrfirstov.ru/")
+        mutableStateOf(config?.baseUrl ?: "https://api.157-228-157-79.sslip.io/")
     }
     var token by remember(config?.apiToken) {
         mutableStateOf(config?.apiToken ?: "")
@@ -367,7 +367,7 @@ fun PaperclipSyncDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = config?.lastSyncMessage
-                        ?: "Укажи публичный адрес Paperclip (например, https://lab.petrfirstov.ru/) для синхронизации задач и статусов агентов.",
+                        ?: "Укажи публичный адрес Paperclip (например, https://api.157-228-157-79.sslip.io/) для синхронизации задач и статусов агентов.",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (config?.isConnected == true) EmeraldLive else CyanFlow
                 )
@@ -388,7 +388,7 @@ fun PaperclipSyncDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    text = "Эндпоинты: GET /api/agents, GET/POST /api/issues. При отсутствии сети панель работает с локальным кэшем Room.",
+                    text = "Эндпоинты: /api/companies, /api/companies/:id/agents, /api/companies/:id/issues, /api/companies/:id/activity. При отсутствии сети панель работает с локальным кэшем Room.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

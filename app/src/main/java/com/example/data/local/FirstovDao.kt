@@ -11,6 +11,9 @@ interface FirstovDao {
     @Query("SELECT * FROM agents ORDER BY pipelineOrder ASC")
     fun observeAgents(): Flow<List<AgentEntity>>
 
+    @Query("SELECT * FROM agents")
+    suspend fun observeAgentsOnce(): List<AgentEntity>
+
     @Query("SELECT COUNT(*) FROM agents")
     suspend fun countAgents(): Int
 

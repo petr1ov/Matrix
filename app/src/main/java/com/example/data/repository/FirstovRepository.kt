@@ -182,16 +182,17 @@ class FirstovRepository(private val dao: FirstovDao) {
         if (config != null && config.isConnected && config.baseUrl.isNotBlank()) {
             runCatching {
                 val api = PaperclipApiService.create(config.baseUrl, config.apiToken)
-                api.createIssue(
-                    CreateIssueRequest(
-                        title = cleanTitle,
-                        description = description.trim(),
-                        assignee = assigneeAgentId,
-                        project = projectId,
-                        status = IssueStatus.TODO.apiValue,
-                        priority = priority.name.lowercase(Locale.ROOT)
+                val companyId = api.getCompanies().firstOrNull()?.id
+                if (companyId != null) {
+                    api.createCompanyIssue(
+                        companyId = companyId,
+                        request = mapOf(
+                            "title" to cleanTitle,
+                            "description" to description.trim(),
+                            "priority" to priority.name.lowercase(Locale.ROOT)
+                        )
                     )
-                )
+                }
             }
         }
     }
@@ -229,13 +230,13 @@ class FirstovRepository(private val dao: FirstovDao) {
         if (config != null && config.isConnected && config.baseUrl.isNotBlank()) {
             runCatching {
                 val api = PaperclipApiService.create(config.baseUrl, config.apiToken)
-                api.upsertAgent(
-                    UpdateAgentRequest(
-                        id = agentId,
-                        status = "working",
-                        model = newModel
-                    )
-                )
+                val companyId = api.getCompanies().firstOrNull()?.id ?: return@runCatching
+                val remoteId = api.getCompanyAgents(companyId)
+                    .firstOrNull { agentIdByName(it.name) == agentId }
+                    ?.id
+                    ?: return@runCatching
+                api.clearAgentError(remoteId)
+                api.wakeAgent(remoteId)
             }
         }
     }
@@ -362,9 +363,71 @@ class FirstovRepository(private val dao: FirstovDao) {
         )
     }
 
+
+    private fun parseIsoMillis(raw: String?): Long {
+        if (raw.isNullOrBlank()) return System.currentTimeMillis()
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ssXXX"
+        )
+        for (pattern in patterns) {
+            try {
+                val format = java.text.SimpleDateFormat(pattern, java.util.Locale.US)
+                format.timeZone = java.util.TimeZone.getTimeZone("UTC")
+                val date = format.parse(raw)
+                if (date != null) return date.time
+            } catch (_: Exception) {
+                // try next
+            }
+        }
+        return System.currentTimeMillis()
+    }
+
+    private fun agentIdByName(name: String?): String {
+        val key = (name ?: "").trim().lowercase(Locale.ROOT)
+        return when {
+            key.contains("morpheus") || key.contains("морфеус") -> "morpheus"
+            key.contains("neo") || key.contains("нео") -> "neo"
+            key.contains("trinity") || key.contains("тринити") -> "trinity"
+            key.contains("architect") || key.contains("архитектор") -> "architect"
+            key.contains("smith") || key.contains("смит") -> "smith"
+            key.contains("pythia") || key.contains("пифия") -> "pythia"
+            key.contains("sati") || key.contains("qa") || key.contains("quality") -> "qa"
+            key.contains("tank") || key.contains("devops") || key.contains("инфраструктур") -> "tank"
+            key.contains("seraph") || key.contains("security") || key.contains("безопасн") -> "seraph"
+            else -> key.ifBlank { "agent" }
+        }
+    }
+
+    private fun projectIdByName(id: String?, name: String?): String {
+        val key = ((name ?: "") + " " + (id ?: "")).lowercase(Locale.ROOT)
+        return when {
+            key.contains("фабрика") || key.contains("здоров") -> "fabrika"
+            key.contains("контур") || key.contains("строй") -> "konturstroy"
+            key.contains("rentflow") || key.contains("аренд") -> "rentflow"
+            key.contains("автопост") -> "autopost"
+            key.contains("tutor") -> "ai_tutor"
+            key.contains("coach") || key.contains("коуч") -> "team_coach"
+            key.contains("rop") || key.contains("продаж") -> "rop_tools"
+            else -> "matrix_hq"
+        }
+    }
+
+    private fun statusFor(apiStatus: String?): AgentStatus {
+        val raw = (apiStatus ?: "").lowercase(Locale.ROOT)
+        return when (raw) {
+            "running", "active", "working", "busy" -> AgentStatus.WORKING
+            "error", "failed", "crashed" -> AgentStatus.ERROR
+            "stuck", "paused" -> AgentStatus.STUCK
+            else -> AgentStatus.IDLE
+        }
+    }
+
     suspend fun syncWithPaperclip(baseUrl: String, token: String): Result<String> =
         withContext(Dispatchers.IO) {
-            val cleanUrl = baseUrl.trim().ifBlank { "https://lab.petrfirstov.ru/" }
+            val cleanUrl = baseUrl.trim().ifBlank { "https://api.157-228-157-79.sslip.io/" }
             val now = System.currentTimeMillis()
             if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
                 val msg = "URL должен начинаться с http:// или https://"
@@ -382,44 +445,73 @@ class FirstovRepository(private val dao: FirstovDao) {
 
             return@withContext try {
                 val api = PaperclipApiService.create(cleanUrl, token.trim())
-                val remoteIssues = api.getIssues()
-                val remoteAgents = api.getAgents()
+                val companies = api.getCompanies()
+                val company = companies.firstOrNull()
+                    ?: return@withContext Result.failure(IllegalStateException("Нет ни одной компании в Paperclip"))
 
-                if (remoteIssues.isNotEmpty()) {
-                    val mapped = remoteIssues.mapIndexedNotNull { idx, dto ->
-                        val title = dto.title?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
-                        IssueEntity(
-                            id = dto.id?.takeIf { it.isNotBlank() } ?: "PC-R${idx + 1}",
-                            projectId = dto.project?.takeIf { it.isNotBlank() } ?: "matrix_hq",
-                            title = title,
-                            description = dto.description.orEmpty(),
-                            assigneeAgentId = dto.assignee?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: "morpheus",
-                            status = IssueStatus.fromRaw(dto.status.orEmpty()).apiValue,
-                            priority = IssuePriority.fromRaw(dto.priority.orEmpty()).name,
-                            reviewComment = "",
-                            updatedAtMillis = now
-                        )
-                    }
-                    if (mapped.isNotEmpty()) dao.upsertIssues(mapped)
+                val remoteIssues = api.getCompanyIssues(company.id!!)
+                val remoteAgents = api.getCompanyAgents(company.id)
+                val remoteProjects = runCatching { api.getCompanyProjects(company.id) }.getOrDefault(emptyList())
+                val remoteActivity = runCatching { api.getCompanyActivity(company.id) }.getOrDefault(emptyList())
+
+                val projectNameById = remoteProjects.associate { it.id to it.name }
+
+                val knownAgents = dao.observeAgentsOnce()
+                val knownById = knownAgents.associateBy { it.id }
+                val updatedAgents = remoteAgents.mapIndexed { idx, dto ->
+                    val agentId = agentIdByName(dto.name)
+                    val existing = knownById[agentId]
+                    val status = statusFor(dto.status)
+                    AgentEntity(
+                        id = agentId,
+                        name = dto.name ?: existing?.name ?: agentId,
+                        roleTitle = dto.title?.takeIf { it.isNotBlank() }
+                            ?: dto.role?.takeIf { it.isNotBlank() }
+                            ?: existing?.roleTitle ?: "",
+                        telegramHandle = existing?.telegramHandle ?: "",
+                        engineModel = existing?.engineModel ?: "paperclip",
+                        status = status.name,
+                        currentTaskSummary = when (status) {
+                            AgentStatus.ERROR -> dto.errorReason?.takeIf { it.isNotBlank() } ?: "Ошибка агента"
+                            AgentStatus.WORKING -> "Работает"
+                            else -> existing?.currentTaskSummary ?: ""
+                        },
+                        elapsedMinutes = existing?.elapsedMinutes ?: 0,
+                        heartbeatOk = status != AgentStatus.ERROR && status != AgentStatus.STUCK,
+                        pipelineOrder = existing?.pipelineOrder ?: (100 + idx)
+                    )
                 }
+                if (updatedAgents.isNotEmpty()) dao.upsertAgents(updatedAgents)
 
-                remoteAgents.forEach { dto ->
-                    val agentId = dto.id?.lowercase(Locale.ROOT) ?: dto.name?.lowercase(Locale.ROOT)
-                    if (!agentId.isNullOrBlank()) {
-                        val existing = dao.getAgentById(agentId)
-                        if (existing != null) {
-                            dao.upsertAgent(
-                                existing.copy(
-                                    status = AgentStatus.fromRaw(dto.status ?: existing.status).name,
-                                    engineModel = dto.model?.takeIf { it.isNotBlank() } ?: existing.engineModel,
-                                    heartbeatOk = !dto.status.equals("stuck", ignoreCase = true)
-                                )
-                            )
-                        }
-                    }
+                val mapped = remoteIssues.mapIndexedNotNull { idx, dto ->
+                    val title = dto.title?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+                    IssueEntity(
+                        id = dto.id?.takeIf { it.isNotBlank() } ?: "PC-R${idx + 1}",
+                        projectId = projectIdByName(dto.projectId, projectNameById[dto.projectId]),
+                        title = if (dto.identifier.isNullOrBlank()) title else "${dto.identifier} · $title",
+                        description = dto.description.orEmpty(),
+                        assigneeAgentId = if (dto.assigneeAgentId != null) agentIdByName(dto.assigneeAgentId) else "morpheus",
+                        status = IssueStatus.fromRaw(dto.status.orEmpty()).apiValue,
+                        priority = IssuePriority.fromRaw(dto.priority.orEmpty()).name,
+                        reviewComment = "",
+                        updatedAtMillis = parseIsoMillis(dto.updatedAt)
+                    )
                 }
+                if (mapped.isNotEmpty()) dao.upsertIssues(mapped)
 
-                val msg = "Синхронизировано: ${remoteAgents.size} агентов, ${remoteIssues.size} задач"
+                val logs = remoteActivity.take(60).map { dto ->
+                    ActivityLogEntity(
+                        fromAgentId = agentIdByName(dto.agentId ?: dto.actorId),
+                        toAgentId = "morpheus",
+                        projectId = "matrix_hq",
+                        summary = "${dto.action ?: "activity"} ${dto.entityType ?: ""}".trim(),
+                        statusTag = "info",
+                        timestampMillis = parseIsoMillis(dto.createdAt)
+                    )
+                }
+                if (logs.isNotEmpty()) dao.insertActivityLogs(logs)
+
+                val msg = "Синхронизировано: ${updatedAgents.size} агентов, ${mapped.size} задач, ${logs.size} событий · ${company.name}"
                 dao.upsertPaperclipConfig(
                     PaperclipConfigEntity(
                         baseUrl = cleanUrl,
