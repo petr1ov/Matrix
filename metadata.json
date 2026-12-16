@@ -1,0 +1,6 @@
+{
+  "name": "FIRSTOV HQ",
+  "description": "Mission control panel, live agent topology, and client CRM & project tracker for FIRSTOV AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

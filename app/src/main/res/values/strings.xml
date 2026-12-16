@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">FIRSTOV HQ</string>
+    <string name="tab_hq">Штаб</string>
+    <string name="tab_projects_crm">Проекты и CRM</string>
+    <string name="fab_new_task">Задача</string>
+    <string name="section_decisions">Требует решения</string>
+    <string name="section_agent_map">Карта агентов</string>
+    <string name="section_live_feed">Лента переходов</string>
+    <string name="all_clear_title">Всё под контролем</string>
+    <string name="all_clear_subtitle">Блокеров, зависших моделей и задач на приёмке нет</string>
+    <string name="action_approve">Принять</string>
+    <string name="action_rework">На доработку</string>
+    <string name="action_restart_model">Перезапустить</string>
+    <string name="action_unblock">Снять блокер</string>
+    <string name="action_sync">Paperclip</string>
+    <string name="action_new_project">Проект</string>
+    <string name="cd_hq_backdrop">Декоративный фон штаба FIRSTOV</string>
+    <string name="cd_sync_paperclip">Настройки и синхронизация Paperclip API</string>
+    <string name="cd_back">Назад</string>
+    <string name="cd_open_domain">Открыть сайт проекта</string>
+    <string name="cd_focus_toggle">Переключить фокус дня</string>
+</resources>
