@@ -332,7 +332,7 @@ class FirstovViewModel(application: Application) : AndroidViewModel(application)
             val result = repository.syncWithPaperclip(baseUrl, token)
             val msg = result.fold(
                 onSuccess = { it },
-                onFailure = { "Локальный кэш активен: Paperclip недоступен по сети" }
+                onFailure = { err -> err.message?.takeIf { it.isNotBlank() } ?: "Локальный кэш активен: Paperclip недоступен по сети" }
             )
             navState.value = navState.value.copy(isSyncing = false, snackbarMessage = msg)
         }

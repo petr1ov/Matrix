@@ -523,7 +523,13 @@ class FirstovRepository(private val dao: FirstovDao) {
                 )
                 Result.success(msg)
             } catch (e: Exception) {
-                val msg = "Paperclip недоступен (${e.javaClass.simpleName}) — активен локальный кэш"
+                val httpCode = (e as? retrofit2.HttpException)?.code()
+                val msg = when (httpCode) {
+                    401, 403 -> "Нужен токен Paperclip: доступа нет (HTTP $httpCode). Вставь Bearer Token и повтори."
+                    404 -> "Paperclip: адрес не найден (404). Проверь Base URL."
+                    null -> "Paperclip недоступен (${e.javaClass.simpleName}) — активен локальный кэш"
+                    else -> "Paperclip недоступен (HTTP $httpCode) — активен локальный кэш"
+                }
                 dao.upsertPaperclipConfig(
                     PaperclipConfigEntity(
                         baseUrl = cleanUrl,

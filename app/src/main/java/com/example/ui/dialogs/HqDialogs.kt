@@ -383,7 +383,7 @@ fun PaperclipSyncDialog(
                 OutlinedTextField(
                     value = token,
                     onValueChange = { token = it },
-                    label = { Text("Bearer Token (опционально)") },
+                    label = { Text("Bearer Token (обязательно)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
